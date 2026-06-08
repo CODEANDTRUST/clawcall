@@ -7,26 +7,45 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.5-blue.svg)](https://www.typescriptlang.org)
 
 A self-hostable TypeScript service that bridges Twilio inbound voice calls to an
-[OpenClaw](https://github.com/openclaw/openclaw) gateway — with **working agent
-tools during the call**.
+[OpenClaw](https://github.com/openclaw/openclaw) gateway — routing every
+utterance through a **full agent turn** with native tool access.
 
 ---
 
 ## Why this exists
 
-OpenClaw's 176k-member Discord has a persistent, open demand: *"I want my agent
-to answer my phone."* The official `@openclaw/voice-call` plugin and community
-bridges ([clawphone](https://github.com/ranacseruet/clawphone), deepclaw) all
-have the same architectural gap — documented in
-[openclaw/openclaw#71262](https://github.com/openclaw/openclaw/issues/71262):
-in real-time voice mode, the agent **cannot invoke its gateway tools** (calendar,
-memory, send-message, etc.) during a call.
+OpenClaw's 176k-member Discord has a persistent demand: *"I want my agent to
+answer my phone."* There are now two architecturally distinct ways to do that,
+and clawcall is the second one.
 
-**clawcall fixes this.** Instead of bolting a side LLM onto the audio stream, it
-routes every caller utterance through the OpenClaw gateway's normal `chat.send`
-agent turn. The gateway runs its full tool-calling loop server-side and streams
-the text reply back. `clawcall` synthesises that reply to speech and delivers it
-to the caller. Tools work. Memory works. Every OpenClaw plugin works.
+**The native plugin approach** (`@openclaw/voice-call` realtime mode, PR
+[#71272](https://github.com/openclaw/openclaw/pull/71272) / `e2f13959d4`): the
+realtime LLM (OpenAI or Gemini Live) handles the audio session end-to-end and
+can call a special `openclaw_agent_consult` tool when it needs to reach the
+gateway. Sub-second conversational latency; agent tools available via the consult
+hop.
+
+**clawcall's approach**: skip the realtime LLM entirely. Every caller utterance
+goes straight to the OpenClaw gateway via `chat.send`, running the agent's
+**complete tool-calling loop** on the gateway turn — the same path as any other
+message to your agent. clawcall then synthesises the text reply to speech and
+delivers it to the caller.
+
+The trade-offs are real and worth stating plainly:
+
+| | clawcall | native realtime plugin |
+|---|---|---|
+| **Latency** | Higher (STT → full agent turn → TTS) | Lower (realtime LLM + async consult hop) |
+| **Agent tool access** | Every turn, natively | Via `openclaw_agent_consult` tool call |
+| **STT/TTS provider** | Pluggable (Deepgram / ElevenLabs / keyless dev mode) | OpenAI / ElevenLabs |
+| **Model control** | Your gateway's configured model | OpenAI or Gemini Live |
+| **Self-host / keyless dev** | Yes | No |
+
+Choose clawcall when you want full agent-turn fidelity on every utterance,
+control over your STT and TTS providers, or a simpler mental model: the phone
+call is just another `chat.send`. Choose the native plugin when you need the
+lowest possible conversational latency and are comfortable with the realtime
+LLM + consult-hop model.
 
 ---
 
@@ -245,7 +264,7 @@ to prevent unexpected charges from unknown callers.
 
 | | clawcall | `@openclaw/voice-call` | clawphone | deepclaw |
 |---|---|---|---|---|
-| Agent tools mid-call | **Yes** (gateway turn) | No (#71262) | No (CLI spawn) | No (side LLM) |
+| Agent tools mid-call | **Yes** (every turn, gateway) | Via consult tool ([#71272](https://github.com/openclaw/openclaw/pull/71272)) | No (CLI spawn) | No (side LLM) |
 | Streaming STT | Deepgram | OpenAI/ElevenLabs | Twilio built-in | Deepgram |
 | Streaming TTS | ElevenLabs | ElevenLabs | Twilio built-in | ElevenLabs |
 | Keyless dev mode | **Yes** | No | Yes | No |
