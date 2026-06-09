@@ -2,6 +2,7 @@
 
 **Give your OpenClaw / self-hosted AI agent inbound phone calls.**
 
+[![CI](https://github.com/CODEANDTRUST/clawcall/actions/workflows/ci.yml/badge.svg)](https://github.com/CODEANDTRUST/clawcall/actions/workflows/ci.yml)
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node 20+](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](https://nodejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.5-blue.svg)](https://www.typescriptlang.org)
@@ -272,14 +273,35 @@ to prevent unexpected charges from unknown callers.
 | Self-hostable | **Yes** | Plugin only | Yes | Yes |
 | Barge-in | **Yes** | Partial | No | Yes |
 
+For a full comparison including managed platforms (Vapi, Retell, Bland), latency
+trade-offs, SMS, and license details, see [COMPARISON.md](COMPARISON.md).
+
+---
+
+## Examples
+
+The [`examples/quickstart/`](examples/quickstart/) directory has a documented
+`.env.example` for keyless dev mode and a step-by-step guide to pointing a
+Twilio number at the server and placing a test call. A smoke script
+(`examples/quickstart/smoke.js`) boots the server and hits `/health` to confirm
+it runs — no API keys required:
+
+```bash
+npm run build
+node examples/quickstart/smoke.js
+# [smoke] GET /health → 200 {"status":"ok","activeCalls":0}
+# [smoke] PASS
+```
+
 ---
 
 ## Contributing
 
-PRs welcome. Please open an issue first for significant changes.
+PRs welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow —
+how to run tests, build, and PR norms.
 
 ```bash
-npm test        # run the test suite
+npm test        # run the test suite (36 tests, no API keys needed)
 npm run build   # typecheck + compile
 npm run lint    # ESLint
 ```
