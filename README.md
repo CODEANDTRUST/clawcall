@@ -1,15 +1,15 @@
 # clawcall
 
-**Give your OpenClaw / self-hosted AI agent inbound phone calls.**
+**Give your OpenClaw / self-hosted AI agent inbound phone calls and SMS.**
 
 [![CI](https://github.com/CODEANDTRUST/clawcall/actions/workflows/ci.yml/badge.svg)](https://github.com/CODEANDTRUST/clawcall/actions/workflows/ci.yml)
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node 20+](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](https://nodejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.5-blue.svg)](https://www.typescriptlang.org)
 
-A self-hostable TypeScript service that bridges Twilio inbound voice calls to an
-[OpenClaw](https://github.com/openclaw/openclaw) gateway — routing every
-utterance through a **full agent turn** with native tool access.
+A self-hostable TypeScript service that bridges Twilio inbound **voice calls and
+SMS** to an [OpenClaw](https://github.com/openclaw/openclaw) gateway — routing
+every utterance or message through a **full agent turn** with native tool access.
 
 ---
 
@@ -40,6 +40,7 @@ The trade-offs are real and worth stating plainly:
 | **Agent tool access** | Every turn, natively | Via `openclaw_agent_consult` tool call |
 | **STT/TTS provider** | Pluggable (Deepgram / ElevenLabs / keyless dev mode) | OpenAI / ElevenLabs |
 | **Model control** | Your gateway's configured model | OpenAI or Gemini Live |
+| **SMS** | **Yes** (`POST /twilio/sms`, keyless) | No |
 | **Self-host / keyless dev** | Yes | No |
 
 Choose clawcall when you want full agent-turn fidelity on every utterance,
@@ -247,6 +248,74 @@ PERSONA_MAP='[{"from":"+18005551234","greeting":"Welcome to Acme Corp, how can I
 
 ---
 
+## Inbound SMS
+
+clawcall handles inbound SMS out of the box. The same inbound allowlist policy
+and OpenClaw gateway connection used for voice apply to SMS — no extra config
+needed beyond pointing Twilio at the webhook.
+
+### How it works
+
+1. A text arrives at your Twilio number
+2. Twilio POSTs to `POST /twilio/sms` (Twilio request signature verified)
+3. The sender is checked against the allowlist (same `INBOUND_POLICY` / `ALLOW_FROM`)
+4. The message body is routed through `GatewayClient.agentTurn()` — exactly
+   like a voice utterance, so gateway tools (calendar, memory, web search…) are
+   all available
+5. The agent's text reply is returned as TwiML `<Message>` — Twilio delivers it
+   as a reply SMS
+
+**Keyless:** SMS requires no STT or TTS keys. It works with `STT_PROVIDER=null`
+and `TTS_PROVIDER=twilio-say` (or any provider combination).
+
+**Session continuity:** SMS and voice from the same number share the same
+conversation session key (`clawcall:<E.164>`), so context carries across
+channels when `OPENCLAW_SESSION_SCOPE=per-caller`.
+
+### Setup
+
+Enable `SMS_ENABLED=true` (the default) and point your Twilio number's
+**Messaging webhook** at:
+
+```
+https://your-server.example.com/twilio/sms
+```
+
+In the [Twilio Console](https://console.twilio.com):
+1. Go to **Phone Numbers → Manage → Active numbers**
+2. Click your SMS-capable number
+3. Under **Messaging → A message comes in**, set:
+   - **Webhook:** `https://your-server.example.com/twilio/sms`
+   - **HTTP method:** `POST`
+4. Save
+
+### Config
+
+| Variable | Default | Description |
+|---|---|---|
+| `SMS_ENABLED` | `true` | Set to `false` to disable the `/twilio/sms` route entirely |
+
+All other SMS behaviour is controlled by existing variables (`INBOUND_POLICY`,
+`ALLOW_FROM`, `OPENCLAW_SESSION_SCOPE`).
+
+### Long / async replies
+
+For agents that may take longer than Twilio's 15-second webhook timeout, reply
+with an empty `<Response/>` immediately and send the reply via the Twilio REST
+API once the agent turn completes:
+
+```ts
+// Instead of TwiML, fire-and-forget the gateway turn and send via REST:
+const twilioClient = twilio(accountSid, authToken);
+const reply = await gateway.agentTurn(sessionKey, messageBody, () => {});
+await twilioClient.messages.create({ from: toNumber, to: senderNumber, body: reply });
+```
+
+This pattern is documented in the `POST /twilio/sms` route comments in
+`src/server.ts`.
+
+---
+
 ## Security notes
 
 **Prompt injection over voice:** A caller can speak arbitrary text that becomes
@@ -268,6 +337,7 @@ to prevent unexpected charges from unknown callers.
 | Agent tools mid-call | **Yes** (every turn, gateway) | Via consult tool ([#71272](https://github.com/openclaw/openclaw/pull/71272)) | No (CLI spawn) | No (side LLM) |
 | Streaming STT | Deepgram | OpenAI/ElevenLabs | Twilio built-in | Deepgram |
 | Streaming TTS | ElevenLabs | ElevenLabs | Twilio built-in | ElevenLabs |
+| **SMS** | **Yes** (keyless) | No | No | No |
 | Keyless dev mode | **Yes** | No | Yes | No |
 | Inbound allowlist | **Yes** | Yes | No | No |
 | Self-hostable | **Yes** | Plugin only | Yes | Yes |

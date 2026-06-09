@@ -164,6 +164,95 @@ async function main() {
     return reply.header('Content-Type', 'text/xml').send(twiml);
   });
 
+  // ── POST /twilio/sms ──────────────────────────────────────────────────────
+  /**
+   * Twilio calls this webhook when an inbound SMS arrives on your number.
+   *
+   * Flow:
+   *   1. Verify Twilio signature (same helper as /twilio/voice).
+   *   2. Check sender against the shared allowlist (same policy as voice).
+   *   3. Route the message Body through GatewayClient.agentTurn() exactly as a
+   *      voice utterance would be — agent tools run, context is preserved.
+   *   4. Reply with TwiML <Response><Message> so Twilio delivers the text back
+   *      to the sender synchronously.
+   *
+   * Long / async replies: for agents that may take >15 s, swap the TwiML reply
+   * for an empty <Response/> and send the reply via the Twilio REST API:
+   *   const client = twilio(config.twilioAccountSid, config.twilioAuthToken);
+   *   await client.messages.create({ from: toNumber, to: senderNumber, body: reply });
+   * The TwiML path is simpler and covers the vast majority of use cases.
+   *
+   * Keyless dev mode: SMS needs neither STT nor TTS — it works with zero API
+   * keys as long as the gateway is reachable.
+   */
+  app.post('/twilio/sms', async (request, reply) => {
+    // Return 404 if SMS is administratively disabled
+    if (!config.smsEnabled) {
+      return reply.status(404).send('Not found');
+    }
+
+    const body = request.body as Record<string, string>;
+    const signature = request.headers['x-twilio-signature'] as string | undefined;
+    const fullUrl = `${config.publicUrl}/twilio/sms`;
+
+    // Signature verification — same logic as /twilio/voice
+    if (process.env['SKIP_TWILIO_SIG'] !== 'true') {
+      if (!verifyTwilioSignature(fullUrl, body, signature)) {
+        console.warn('[sms] Rejected request with invalid Twilio signature');
+        return reply.status(403).send('Forbidden');
+      }
+    }
+
+    const senderNumber = body['From'] ?? '';
+    const toNumber    = body['To']   ?? '';
+    const messageBody = body['Body'] ?? '';
+
+    // Allowlist check — same policy as voice; blocked senders get no reply
+    if (!isCallerAllowed(senderNumber)) {
+      console.log(`[sms] Rejected blocked sender: ${senderNumber}`);
+      // Return an empty TwiML response — no message sent back, no error exposed
+      return reply
+        .header('Content-Type', 'text/xml')
+        .send('<?xml version="1.0" encoding="UTF-8"?><Response/>');
+    }
+
+    console.log(`[sms] Accepted SMS from ${senderNumber} to ${toNumber}: "${messageBody}"`);
+
+    // Determine the session key — reuses the same per-caller/shared logic as voice
+    // so SMS and voice to the same number share conversation context.
+    const sessionKey = config.sessionScope === 'per-caller'
+      ? `clawcall:${senderNumber}`
+      : 'clawcall:shared';
+
+    let agentReply: string;
+    try {
+      // Route the SMS body through the gateway as a full agent turn.
+      // onDelta is a no-op here — we collect the complete reply and return it
+      // in one TwiML <Message> rather than streaming chunks back over SMS.
+      agentReply = await gateway.agentTurn(sessionKey, messageBody, () => {});
+    } catch (err) {
+      console.error(`[sms] Gateway error for ${senderNumber}:`, err);
+      agentReply = "I'm sorry, I encountered an error processing your message. Please try again.";
+    }
+
+    // Twilio SMS has a 1600-character body limit. Truncate gracefully if the
+    // agent reply exceeds it (rare in practice but worth guarding).
+    const SMS_MAX_CHARS = 1600;
+    const truncated = agentReply.length > SMS_MAX_CHARS
+      ? agentReply.slice(0, SMS_MAX_CHARS - 1) + '…'
+      : agentReply;
+
+    // Respond with TwiML <Message> — Twilio delivers this as a reply SMS
+    const twiml = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<Response>',
+      `  <Message>${escapeXml(truncated)}</Message>`,
+      '</Response>',
+    ].join('\n');
+
+    return reply.header('Content-Type', 'text/xml').send(twiml);
+  });
+
   // ── WS /twilio/stream ──────────────────────────────────────────────────────
   /**
    * Twilio Media Streams WebSocket endpoint.
@@ -255,7 +344,10 @@ async function main() {
   // ── Start listening ────────────────────────────────────────────────────────
   await app.listen({ port: config.port, host: '0.0.0.0' });
   console.log(`[clawcall] Listening on port ${config.port}`);
-  console.log(`[clawcall] Twilio webhook URL: ${config.publicUrl}/twilio/voice`);
+  console.log(`[clawcall] Voice webhook URL: ${config.publicUrl}/twilio/voice`);
+  if (config.smsEnabled) {
+    console.log(`[clawcall] SMS webhook URL:   ${config.publicUrl}/twilio/sms`);
+  }
   console.log(`[clawcall] Inbound policy: ${config.inboundPolicy}${config.inboundPolicy === 'allowlist' ? ` (${config.allowFrom.join(', ')})` : ''}`);
 }
 

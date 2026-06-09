@@ -68,7 +68,13 @@ PUBLIC_URL=https://abc123.ngrok-free.app
 4. Under **Voice & Fax → A call comes in**, set:
    - **Webhook:** `https://abc123.ngrok-free.app/twilio/voice`
    - **HTTP method:** `POST`
-5. Save
+5. Under **Messaging → A message comes in**, set:
+   - **Webhook:** `https://abc123.ngrok-free.app/twilio/sms`
+   - **HTTP method:** `POST`
+6. Save
+
+> **SMS keyless mode:** the SMS webhook needs no Deepgram or ElevenLabs key —
+> text in, text out, zero extra API credentials.
 
 ## Step 5 — Start clawcall
 

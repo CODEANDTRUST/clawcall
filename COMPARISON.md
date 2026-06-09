@@ -17,7 +17,7 @@ used with OpenClaw and similar self-hosted agent gateways.
 | **Self-hostable** | Yes | Plugin only (needs OpenClaw gateway) | Yes | Yes | No (cloud SaaS) |
 | **Inbound allowlist** | Yes | Yes | No | No | Plan-dependent |
 | **Barge-in** | Yes | Partial | No | Yes | Yes |
-| **SMS** | No (Twilio SMS possible via agent tools) | No | No | No | Some plans |
+| **SMS** | **Yes** (`POST /twilio/sms`, keyless, same allowlist) | No | **Yes** (basic) | No | Some plans |
 | **License** | MIT | MIT (OpenClaw) | MIT | MIT | Commercial/SaaS |
 | **Price** | Free + provider costs | Free + provider costs | Free + provider costs | Free + provider costs | Starts ~$0.05/min (managed) |
 
@@ -33,17 +33,19 @@ calls directly to an OpenClaw gateway via `chat.send`. Every utterance runs a
 tool-calling loop executes on every turn without any special bridging tool.
 
 **Strengths:**
-- Full agent tool access on every utterance, with no special configuration
+- Full agent tool access on every utterance or SMS, with no special configuration
+- Inbound SMS via `POST /twilio/sms` — same allowlist, same gateway session,
+  keyless (no STT/TTS keys needed for text-only SMS flows)
 - Pluggable STT/TTS providers; keyless dev mode works out of the box with zero
   API keys (null STT, Twilio `<Say>` TTS)
-- Simple mental model: a phone call is just another `chat.send`
+- Simple mental model: a phone call or text message is just another `chat.send`
 - MIT license, no external dependency beyond the OpenClaw gateway
 
 **Limitations:**
-- Latency is higher than realtime approaches because each utterance requires a
-  full STT → gateway round-trip → TTS synthesis cycle
+- Voice latency is higher than realtime approaches because each utterance requires
+  a full STT → gateway round-trip → TTS synthesis cycle
 - Requires a running Twilio number and (in production) Deepgram + ElevenLabs keys
-- No built-in outbound calling
+- No built-in outbound calling or outbound SMS
 
 ---
 

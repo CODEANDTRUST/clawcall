@@ -68,6 +68,14 @@ const ConfigSchema = z.object({
   /** E.164 numbers allowed to reach the agent when policy is 'allowlist'. */
   allowFrom: z.array(z.string()).default([]),
 
+  // ── SMS ───────────────────────────────────────────────────────────────────
+  /**
+   * Set to true to enable the POST /twilio/sms webhook.
+   * SMS requires no STT or TTS keys — it works in keyless dev mode.
+   * The same inbound allowlist (INBOUND_POLICY / ALLOW_FROM) applies to SMS.
+   */
+  smsEnabled: z.boolean().default(true),
+
   // ── Per-number Persona Map ────────────────────────────────────────────────
   personaMap: z.array(PersonaEntrySchema).default([]),
 });
@@ -135,6 +143,7 @@ export function loadConfig(): Config {
     elevenLabsVoiceId: env['ELEVENLABS_VOICE_ID'],
     inboundPolicy: env['INBOUND_POLICY'],
     allowFrom: parseAllowFrom(env['ALLOW_FROM']),
+    smsEnabled: env['SMS_ENABLED'] !== 'false', // default true; set SMS_ENABLED=false to disable
     personaMap: parsePersonaMap(env['PERSONA_MAP']),
   };
 
